@@ -13,50 +13,24 @@ Progress.get().then(progress => {
     flags: { progress, swipeEnabled }
   });
 
-  // İlk kullanıcı etkileşiminde sesi aç; Android WebView uyumluluğu.
-  let celebrationAudioContext = null;
+  // Mommy Wins sesini Android WebView'de kullanıcı etkileşimiyle hazırla.
+  const mommyAudio = new Audio("/sounds/mommy.mp3");
+  mommyAudio.preload = "auto";
 
-  const unlockCelebrationAudio = () => {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-
-    if (!celebrationAudioContext && AudioContextClass) {
-      celebrationAudioContext = new AudioContextClass();
-    }
-
-    if (celebrationAudioContext?.state === "suspended") {
-      celebrationAudioContext.resume().catch(() => {});
-    }
+  const unlockMommyAudio = () => {
+    mommyAudio.load();
+    document.removeEventListener("pointerdown", unlockMommyAudio);
+    document.removeEventListener("keydown", unlockMommyAudio);
   };
 
-  document.addEventListener("pointerdown", unlockCelebrationAudio, { once: true });
-  document.addEventListener("keydown", unlockCelebrationAudio, { once: true });
+  document.addEventListener("pointerdown", unlockMommyAudio);
+  document.addEventListener("keydown", unlockMommyAudio);
 
   app.ports.celebrate.subscribe(() => {
-    unlockCelebrationAudio();
-
-    const ctx = celebrationAudioContext;
-    if (!ctx) return;
-
-    const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
-    const start = ctx.currentTime;
-
-    notes.forEach((frequency, index) => {
-      const when = start + index * 0.13;
-      const oscillator = ctx.createOscillator();
-      const gain = ctx.createGain();
-
-      oscillator.type = "triangle";
-      oscillator.frequency.setValueAtTime(frequency, when);
-
-      gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.exponentialRampToValueAtTime(0.12, when + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.2);
-
-      oscillator.connect(gain);
-      gain.connect(ctx.destination);
-
-      oscillator.start(when);
-      oscillator.stop(when + 0.21);
+    mommyAudio.pause();
+    mommyAudio.currentTime = 0;
+    mommyAudio.play().catch(error => {
+      console.warn("Mommy Wins sesi oynatılamadı:", error);
     });
   });
 
