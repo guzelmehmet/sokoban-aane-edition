@@ -11,9 +11,12 @@ endOfLevel visible str =
         [ classList
             [ ( "popup", True )
             , ( "visible", visible )
+            , ( "win-popup", True )
             ]
         ]
-        [ p
+        [ div [ class "fireworks" ]
+            [ span [] [], span [] [], span [] [] ]
+        , p
             [ class "preserve-line-breaks" ]
             [ text str ]
         , button

@@ -1,4 +1,4 @@
-port module Main exposing (Flags, Model, arrowMove, clearProgress, endOfLevelKeyDecoder, getErrorMessage, inGameKeyDecoder, init, initialModel, keyToMsg, main, saveProgress, subscriptions, update, view)
+port module Main exposing (Flags, Model, arrowMove, celebrate, clearProgress, endOfLevelKeyDecoder, getErrorMessage, inGameKeyDecoder, init, initialModel, keyToMsg, main, saveProgress, subscriptions, update, view)
 
 import Browser as Browser
 import Browser.Events as Events
@@ -106,6 +106,9 @@ port importProgress : (Decode.Value -> msg) -> Sub msg
 port arrowMove : (String -> msg) -> Sub msg
 
 
+port celebrate : () -> Cmd msg
+
+
 progressDecoder : Decode.Decoder Progress
 progressDecoder =
     Decode.map5
@@ -196,9 +199,16 @@ update msg model =
                             else
                                 model.unlockedLevel
 
-                        cmd =
+                        saveCmd =
                             if won then
                                 saveProgress (makeProgress game completed unlocked)
+
+                            else
+                                Cmd.none
+
+                        celebrationCmd =
+                            if won && not (Game.levelWon model.game) then
+                                celebrate ()
 
                             else
                                 Cmd.none
@@ -209,7 +219,7 @@ update msg model =
                         , completedLevels = completed
                         , unlockedLevel = unlocked
                       }
-                    , cmd
+                    , Cmd.batch [ saveCmd, celebrationCmd ]
                     )
 
         SwipeStart x y ->
