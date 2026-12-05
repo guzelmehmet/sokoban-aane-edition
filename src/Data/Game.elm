@@ -169,6 +169,8 @@ toProgress ((Game { state, totalMoves, totalPushes }) as game) =
                 { levelNumber = Level.number (safeCurrentLevel game)
                 , totalMoves = totalMoves
                 , totalPushes = totalPushes
+                , completedLevels = []
+                , unlockedLevel = Level.number (safeCurrentLevel game)
                 }
 
 

@@ -18,7 +18,7 @@ endOfLevel visible str =
             [ text str ]
         , button
             [ class "keyboard-button dismiss-popup", onClick () ]
-            [ text "OK" ]
+            [ text "Tamam" ]
         ]
 
 
@@ -33,8 +33,8 @@ confirm visible question =
         [ p [ class "preserve-line-breaks" ] [ text question ]
         , button
             [ class "keyboard-button cancel", onClick False ]
-            [ text "Cancel" ]
+            [ text "İptal" ]
         , button
             [ class "keyboard-button confirm", onClick True ]
-            [ text "OK" ]
+            [ text "Tamam" ]
         ]

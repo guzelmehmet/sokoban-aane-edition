@@ -5,10 +5,11 @@ import Browser.Events as Events
 import Data.Game as Game exposing (Game)
 import Data.Level as Level exposing (Level)
 import Data.LevelTemplate exposing (..)
-import Data.Movement as Movement exposing (Direction(..), MoveError(..))
+import Data.Movement exposing (Direction(..), MoveError(..))
 import Data.Progress exposing (Progress)
 import Html exposing (..)
-import Html.Attributes exposing (style)
+import Html.Attributes exposing (checked, disabled, style, type_)
+import Html.Events exposing (onCheck, onClick)
 import Json.Decode as Decode
 import Msg exposing (..)
 import Views.Controls
@@ -16,10 +17,6 @@ import Views.GameInfo
 import Views.Header
 import Views.Level
 import Views.Popups
-
-
-
--- MAIN
 
 
 main : Program Flags Model Msg
@@ -32,23 +29,22 @@ main =
         }
 
 
-
--- FLAGS
-
-
 type alias Flags =
     { progress : Maybe Progress
+    , swipeEnabled : Bool
     }
-
-
-
--- MODEL
 
 
 type alias Model =
     { game : Game
     , message : Maybe String
     , isStartingOver : Bool
+    , completedLevels : List Int
+    , unlockedLevel : Int
+    , showLevelSelect : Bool
+    , returnToSelect : Bool
+    , swipeEnabled : Bool
+    , swipeStart : Maybe ( Float, Float )
     }
 
 
@@ -63,11 +59,27 @@ initialModel flags =
         message =
             Game.currentLevel game
                 |> Maybe.map Level.number
-                |> Maybe.map (\levelNumber -> "Playing level " ++ String.fromInt levelNumber ++ "...")
+                |> Maybe.map (\n -> "Bölüm yükleniyor: " ++ String.fromInt n ++ "...")
+
+        completed =
+            flags.progress
+                |> Maybe.map .completedLevels
+                |> Maybe.withDefault []
+
+        unlocked =
+            flags.progress
+                |> Maybe.map .unlockedLevel
+                |> Maybe.withDefault 0
     in
     { game = game
     , message = message
     , isStartingOver = False
+    , completedLevels = completed
+    , unlockedLevel = unlocked
+    , showLevelSelect = False
+    , returnToSelect = False
+    , swipeEnabled = flags.swipeEnabled
+    , swipeStart = Nothing
     }
 
 
@@ -82,56 +94,193 @@ port saveProgress : Progress -> Cmd msg
 port clearProgress : () -> Cmd msg
 
 
+port setSwipeEnabled : Bool -> Cmd msg
+
+port exportProgress : Progress -> Cmd msg
+
+port requestImportProgress : () -> Cmd msg
+
+port importProgress : (Decode.Value -> msg) -> Sub msg
+
+
+progressDecoder : Decode.Decoder Progress
+progressDecoder =
+    Decode.map5
+        (\level moves pushes completed unlocked ->
+            { levelNumber = level
+            , totalMoves = moves
+            , totalPushes = pushes
+            , completedLevels = completed
+            , unlockedLevel = unlocked
+            }
+        )
+        (Decode.field "levelNumber" Decode.int)
+        (Decode.field "totalMoves" Decode.int)
+        (Decode.field "totalPushes" Decode.int)
+        (Decode.field "completedLevels" (Decode.list Decode.int))
+        (Decode.field "unlockedLevel" Decode.int)
+
+
 getErrorMessage : MoveError -> String
 getErrorMessage err =
     case err of
         Impossible ->
-            "This should not happen..."
+            "Beklenmeyen bir hata oluştu."
 
         BlockedByCrate ->
-            "{ooph...grumble}"
+            "Olmadı... Tekrar dene."
 
         BlockedByBlock ->
-            "Ouch!"
+            "Çarpışma!"
+
+
+makeProgress : Game -> List Int -> Int -> Progress
+makeProgress game completed unlocked =
+    { levelNumber = min 50 unlocked
+    , totalMoves = Game.getTotalMoves game
+    , totalPushes = Game.getTotalPushes game
+    , completedLevels = completed
+    , unlockedLevel = unlocked
+    }
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Move direction ->
-            let
-                newModel =
-                    case Game.move direction model.game of
-                        Result.Ok game ->
-                            { model | game = game, message = Nothing }
+            case Game.move direction model.game of
+                Result.Err err ->
+                    ( { model | message = Just (getErrorMessage err) }, Cmd.none )
 
-                        Result.Err err ->
-                            { model | game = model.game, message = Just (getErrorMessage err) }
-            in
-            ( newModel, Cmd.none )
+                Result.Ok game ->
+                    let
+                        won =
+                            Game.levelWon game
+
+                        currentNumber =
+                            Game.currentLevel game
+                                |> Maybe.map Level.number
+                                |> Maybe.withDefault 0
+
+                        completed =
+                            if won && not (List.member currentNumber model.completedLevels) then
+                                model.completedLevels ++ [ currentNumber ]
+
+                            else
+                                model.completedLevels
+
+                        unlocked =
+                            if won then
+                                min 50 (max model.unlockedLevel (currentNumber + 1))
+
+                            else
+                                model.unlockedLevel
+
+                        cmd =
+                            if won then
+                                saveProgress (makeProgress game completed unlocked)
+
+                            else
+                                Cmd.none
+                    in
+                    ( { model
+                        | game = game
+                        , message = Nothing
+                        , completedLevels = completed
+                        , unlockedLevel = unlocked
+                      }
+                    , cmd
+                    )
+
+        SwipeStart x y ->
+            if model.swipeEnabled then
+                ( { model | swipeStart = Just ( x, y ) }, Cmd.none )
+            else
+                ( model, Cmd.none )
+
+        SwipeEnd x y ->
+            case model.swipeStart of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just ( startX, startY ) ->
+                    let
+                        dx = x - startX
+                        dy = y - startY
+                        distanceX = abs dx
+                        distanceY = abs dy
+                        clearedModel = { model | swipeStart = Nothing }
+                    in
+                    if max distanceX distanceY < 25 then
+                        ( clearedModel, Cmd.none )
+                    else if distanceX > distanceY then
+                        update (Move (if dx > 0 then Right else Left)) clearedModel
+                    else
+                        update (Move (if dy > 0 then Down else Up)) clearedModel
+
+        SwipeCancel ->
+            ( { model | swipeStart = Nothing }, Cmd.none )
+
+        SetSwipeEnabled enabled ->
+            ( { model | swipeEnabled = enabled, swipeStart = Nothing }
+            , setSwipeEnabled enabled
+            )
 
         UndoMove ->
-            ( { model | game = Game.undoMove model.game, message = Just "Whew! That was close!" }, Cmd.none )
+            ( { model | game = Game.undoMove model.game, message = Just "Son anda kurtardın!" }, Cmd.none )
 
         UndoLevel ->
-            ( { model | game = Game.undoLevel model.game, message = Just "Not so easy, is it?" }, Cmd.none )
+            ( { model | game = Game.undoLevel model.game, message = Just "Bu bölüm kolay değilmiş!" }, Cmd.none )
 
         AdvanceLevel ->
-            let
-                newGame =
-                    Game.advanceLevel model.game
+            if model.returnToSelect then
+                ( { model | showLevelSelect = True, returnToSelect = False }, Cmd.none )
 
-                newMessage =
-                    Game.currentLevel newGame
-                        |> Maybe.map Level.number
-                        |> Maybe.map (\levelNumber -> "Playing level " ++ String.fromInt levelNumber ++ "...")
+            else
+                let
+                    newGame =
+                        Game.advanceLevel model.game
 
-                cmd =
-                    Game.toProgress newGame
-                        |> Maybe.map saveProgress
-                        |> Maybe.withDefault Cmd.none
-            in
-            ( { model | game = newGame, message = newMessage }, cmd )
+                    newMessage =
+                        Game.currentLevel newGame
+                            |> Maybe.map Level.number
+                            |> Maybe.map (\n -> "Bölüm yükleniyor: " ++ String.fromInt n ++ "...")
+
+                    cmd =
+                        saveProgress (makeProgress newGame model.completedLevels model.unlockedLevel)
+                in
+                ( { model | game = newGame, message = newMessage }, cmd )
+
+        ShowLevelSelect ->
+            ( { model | showLevelSelect = True }, Cmd.none )
+
+        SelectLevel number ->
+            if number > model.unlockedLevel then
+                ( model, Cmd.none )
+
+            else
+                let
+                    progress =
+                        makeProgress model.game model.completedLevels model.unlockedLevel
+
+                    selectedProgress =
+                        { progress | levelNumber = number }
+
+                    newGame =
+                        Game.fromProgress selectedProgress
+
+                    newMessage =
+                        Just ("Bölüm yükleniyor: " ++ String.fromInt number ++ "...")
+
+                in
+                ( { model
+                    | game = newGame
+                    , message = newMessage
+                    , showLevelSelect = False
+                    , returnToSelect = number < model.unlockedLevel
+                  }
+                , Cmd.none
+                )
 
         RequestStartOverConfirmation ->
             ( { model | isStartingOver = True }, Cmd.none )
@@ -140,26 +289,153 @@ update msg model =
             ( { model | isStartingOver = False }, Cmd.none )
 
         ConfirmStartOver ->
-            ( initialModel { progress = Nothing }, clearProgress () )
+            ( initialModel { progress = Nothing, swipeEnabled = model.swipeEnabled }, clearProgress () )
 
-        _ ->
+        ExportProgress ->
+            ( model, exportProgress (makeProgress model.game model.completedLevels model.unlockedLevel) )
+
+        RequestImportProgress ->
+            ( model, requestImportProgress () )
+
+        ImportProgress value ->
+            case Decode.decodeValue progressDecoder value of
+                Err _ ->
+                    ( { model | message = Just "Geçersiz yedek dosyası." }, Cmd.none )
+
+                Ok progress ->
+                    if
+                        progress.levelNumber < 0
+                            || progress.levelNumber > 50
+                            || progress.unlockedLevel < 0
+                            || progress.unlockedLevel > 50
+                            || progress.totalMoves < 0
+                            || progress.totalPushes < 0
+                            || not (List.all (\n -> n >= 0 && n <= 50) progress.completedLevels)
+                    then
+                        ( { model | message = Just "Yedek verisi geçersiz." }, Cmd.none )
+
+                    else
+                        ( { model
+                            | game = Game.fromProgress progress
+                            , completedLevels = progress.completedLevels
+                            , unlockedLevel = progress.unlockedLevel
+                            , showLevelSelect = True
+                            , returnToSelect = False
+                            , message = Nothing
+                          }
+                        , saveProgress progress
+                        )
+
+        NoOp ->
             ( model, Cmd.none )
 
 
-
--- VIEW
-
-
 view : Model -> Html Msg
-view { game, message, isStartingOver } =
+view model =
+    if model.showLevelSelect then
+        levelSelectView model
+
+    else
+        gameView model
+
+
+levelSelectView : Model -> Html Msg
+levelSelectView model =
+    div []
+        [ Views.Header.renderHeader "Bölüm Seç"
+        , div
+            [ style "margin" "12px auto"
+            , style "max-width" "340px"
+            , style "display" "grid"
+            , style "grid-template-columns" "repeat(5, 1fr)"
+            , style "gap" "7px"
+            ]
+            (List.map (levelButton model) (List.range 0 50))
+        , div
+            [ style "display" "flex"
+            , style "justify-content" "center"
+            , style "gap" "10px"
+            , style "margin" "18px auto"
+            ]
+            [ button [ onClick ExportProgress ] [ text "İlerlemeyi Yedekle" ]
+            , button [ onClick RequestImportProgress ] [ text "Yedeği Geri Yükle" ]
+            ]
+        ]
+
+
+levelButton : Model -> Int -> Html Msg
+levelButton model number =
+    let
+        isLocked =
+            number > model.unlockedLevel
+
+        isCompleted =
+            List.member number model.completedLevels
+
+        label =
+            if isCompleted then
+                "✓ " ++ String.fromInt number
+
+            else
+                String.fromInt number
+
+        background =
+            if isLocked then
+                "#999"
+
+            else if isCompleted then
+                "#16803c"
+
+            else
+                "#fff"
+    in
+    button
+        [ onClick (SelectLevel number)
+        , disabled isLocked
+        , style "min-height" "42px"
+        , style "border" "2px solid #222"
+        , style "background" background
+        , style "color" (if isLocked then "#555" else "#000")
+        , style "font-family" "inherit"
+        , style "font-weight" "bold"
+        , style "font-size" "14px"
+        ]
+        [ text label ]
+
+
+gameView : Model -> Html Msg
+gameView model =
     let
         level =
-            Game.currentLevel game
+            Game.currentLevel model.game
+
+        headerButton =
+            button
+                [ onClick ShowLevelSelect
+                , style "display" "block"
+                , style "margin" "8px auto"
+                , style "padding" "5px 12px"
+                ]
+                [ text "Bölüm Seç" ]
     in
     case level of
         Just lvl ->
             div []
                 [ Views.Header.renderHeader ("Level " ++ String.fromInt (Level.number lvl))
+                , headerButton
+                , label
+                    [ style "display" "block"
+                    , style "text-align" "center"
+                    , style "margin" "8px auto"
+                    ]
+                    [ input
+                        [ type_ "checkbox"
+                        , checked model.swipeEnabled
+                        , onCheck SetSwipeEnabled
+                        ]
+                        []
+                    , text " Kaydırarak hareket et"
+                    ]
                 , div [ style "position" "relative" ]
                     [ Html.map
                         (\b ->
@@ -169,10 +445,25 @@ view { game, message, isStartingOver } =
                             else
                                 CancelStartOver
                         )
-                        (Views.Popups.confirm isStartingOver "Are you sure you want to start over? All progress will be lost.")
-                    , Html.map (\_ -> AdvanceLevel) (Views.Popups.endOfLevel (Game.levelWon game) ("You completed level " ++ (Level.number lvl |> String.fromInt) ++ "\nwith " ++ (Level.moves lvl |> String.fromInt) ++ " moves \nand " ++ (Level.pushes lvl |> String.fromInt) ++ " pushes"))
-                    , Views.Level.renderLevel lvl
-                    , Views.GameInfo.renderGameInfo { moves = Level.moves lvl, pushes = Level.pushes lvl, message = message }
+                        (Views.Popups.confirm model.isStartingOver "Baştan başlamak istediğine emin misin? Tüm ilerlemen silinecek.")
+                    , Html.map (\_ -> AdvanceLevel)
+                        (Views.Popups.endOfLevel
+                            (Game.levelWon model.game)
+                            ("Bölümü tamamladın: "
+                                ++ String.fromInt (Level.number lvl)
+                                ++ "\nwith "
+                                ++ String.fromInt (Level.moves lvl)
+                                ++ " hamle ve \n"
+                                ++ String.fromInt (Level.pushes lvl)
+                                ++ " itme"
+                            )
+                        )
+                    , Views.Level.renderLevel model.swipeEnabled SwipeStart SwipeEnd SwipeCancel lvl
+                    , Views.GameInfo.renderGameInfo
+                        { moves = Level.moves lvl
+                        , pushes = Level.pushes lvl
+                        , message = model.message
+                        }
                     , Views.Controls.undoButtons { undoMove = UndoMove, undoLevel = UndoLevel }
                     , Views.Controls.arrowKeys { up = Move Up, right = Move Right, down = Move Down, left = Move Left }
                     ]
@@ -180,7 +471,8 @@ view { game, message, isStartingOver } =
 
         Nothing ->
             div []
-                [ Views.Header.renderHeader "Game Over"
+                [ Views.Header.renderHeader "Oyun Bitti"
+                , headerButton
                 , div [ style "position" "relative" ]
                     [ Html.map
                         (\b ->
@@ -190,19 +482,15 @@ view { game, message, isStartingOver } =
                             else
                                 CancelStartOver
                         )
-                        (Views.Popups.confirm isStartingOver "Are you sure you want to start over? All progress will be lost.")
-                    , Views.Level.renderLevel (Level.fromTemplate gameOver)
+                        (Views.Popups.confirm model.isStartingOver "Baştan başlamak istediğine emin misin? Tüm ilerlemen silinecek.")
+                    , Views.Level.renderLevel False SwipeStart SwipeEnd SwipeCancel (Level.fromTemplate gameOver)
                     , Views.GameInfo.renderGameOverInfo
-                        { moves = Game.getTotalMoves game
-                        , pushes = Game.getTotalPushes game
-                        , message = Just "Well done!"
+                        { moves = Game.getTotalMoves model.game
+                        , pushes = Game.getTotalPushes model.game
+                        , message = Just "Tebrikler!"
                         }
                     ]
                 ]
-
-
-
--- SUBSCRIPTIONS
 
 
 inGameKeyDecoder : Decode.Decoder Msg
@@ -256,14 +544,22 @@ keyToMsg key =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions { game } =
-    if Game.isPlaying game then
-        Sub.batch
-            [ Events.onKeyDown inGameKeyDecoder
-            ]
+subscriptions model =
+    let
+        keySubscription =
+            if model.showLevelSelect then
+                Sub.none
 
-    else if Game.levelWon game then
-        Events.onKeyDown endOfLevelKeyDecoder
+            else if Game.isPlaying model.game then
+                Events.onKeyDown inGameKeyDecoder
 
-    else
-        Sub.none
+            else if Game.levelWon model.game then
+                Events.onKeyDown endOfLevelKeyDecoder
+
+            else
+                Sub.none
+    in
+    Sub.batch
+        [ keySubscription
+        , importProgress ImportProgress
+        ]
