@@ -1,7 +1,7 @@
 module Views.Controls exposing (..)
 
 import Html exposing (..)
-import Html.Attributes exposing (alt, class, classList, src)
+import Html.Attributes exposing (alt, class, classList)
 import Html.Events exposing (on)
 import Json.Decode as Decode
 
@@ -14,13 +14,13 @@ undoButtons { undoMove, undoLevel } =
         ]
 
 
-arrowKeys : { up : msg, right : msg, down : msg, left : msg } -> msg -> Html msg
-arrowKeys { up, right, down, left } release =
+arrowKeys : Html msg
+arrowKeys =
     div [ class "arrow-buttons" ]
-        [ portraitButton [ "arrow-button", "arrow-up" ] up release "Yusuf" "/portraits/yusuf.jpg"
-        , portraitButton [ "arrow-button", "arrow-left" ] left release "Mustafa" "/portraits/mustafa.jpg"
-        , portraitButton [ "arrow-button", "arrow-down" ] down release "Reyhan" "/portraits/reyhan.jpg"
-        , portraitButton [ "arrow-button", "arrow-right" ] right release "Elif" "/portraits/elif.jpg"
+        [ portraitButton [ "arrow-button", "arrow-up" ] "Yusuf" "/portraits/yusuf.jpg"
+        , portraitButton [ "arrow-button", "arrow-left" ] "Mustafa" "/portraits/mustafa.jpg"
+        , portraitButton [ "arrow-button", "arrow-down" ] "Reyhan" "/portraits/reyhan.jpg"
+        , portraitButton [ "arrow-button", "arrow-right" ] "Elif" "/portraits/elif.jpg"
         ]
 
 
@@ -40,16 +40,13 @@ keyboardButton classes msg label =
         [ text label ]
 
 
-portraitButton : List String -> msg -> msg -> String -> String -> Html msg
-portraitButton classes press release name imagePath =
+portraitButton : List String -> String -> String -> Html msg
+portraitButton classes name imagePath =
     button
         [ classList
             (List.append
                 [ ( "keyboard-button", True ) ]
                 (List.map (\className -> ( className, True )) classes)
             )
-        , on "pointerdown" (Decode.succeed press)
-        , on "pointerup" (Decode.succeed release)
-        , on "pointercancel" (Decode.succeed release)
         ]
-        [ img [ src imagePath, alt name, class "arrow-portrait" ] [] ]
+        [ img [ Html.Attributes.src imagePath, alt name, class "arrow-portrait" ] [] ]

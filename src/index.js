@@ -13,6 +13,78 @@ Progress.get().then(progress => {
     flags: { progress, swipeEnabled }
   });
 
+  let holdDelay = null;
+  let repeatTimer = null;
+  let activePointerId = null;
+
+  const stopArrowRepeat = () => {
+    if (holdDelay !== null) {
+      clearTimeout(holdDelay);
+      holdDelay = null;
+    }
+
+    if (repeatTimer !== null) {
+      clearInterval(repeatTimer);
+      repeatTimer = null;
+    }
+
+    activePointerId = null;
+  };
+
+  document.addEventListener("pointerdown", event => {
+    const target = event.target;
+    const button = target instanceof Element
+      ? target.closest(".arrow-button")
+      : null;
+
+    if (!button) return;
+
+    const direction =
+      button.classList.contains("arrow-up") ? "up" :
+      button.classList.contains("arrow-right") ? "right" :
+      button.classList.contains("arrow-down") ? "down" :
+      button.classList.contains("arrow-left") ? "left" : null;
+
+    if (!direction) return;
+
+    event.preventDefault();
+    stopArrowRepeat();
+    activePointerId = event.pointerId;
+
+    if (button.setPointerCapture) {
+      try {
+        button.setPointerCapture(event.pointerId);
+      } catch (_) {}
+    }
+
+    app.ports.arrowMove.send(direction);
+
+    holdDelay = setTimeout(() => {
+      if (activePointerId === event.pointerId) {
+        repeatTimer = setInterval(() => {
+          if (activePointerId === event.pointerId) {
+            app.ports.arrowMove.send(direction);
+          }
+        }, 120);
+      }
+    }, 400);
+  }, true);
+
+  const releaseArrow = event => {
+    if (activePointerId === event.pointerId) {
+      stopArrowRepeat();
+    }
+  };
+
+  document.addEventListener("pointerup", releaseArrow, true);
+  document.addEventListener("pointercancel", releaseArrow, true);
+  document.addEventListener("lostpointercapture", releaseArrow, true);
+  window.addEventListener("blur", stopArrowRepeat);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopArrowRepeat();
+  });
+
   app.ports.setSwipeEnabled.subscribe(enabled => {
     localStorage.setItem("sokobanSwipeEnabled", String(enabled));
   });

@@ -6,9 +6,7 @@ import Json.Decode as Decode
 
 type Msg
     = Move Direction
-    | ArrowPressed Direction
-    | ArrowReleased
-    | HoldTick
+    | ArrowMove String
     | SwipeStart Float Float
     | SwipeEnd Float Float
     | SwipeCancel
