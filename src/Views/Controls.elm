@@ -51,6 +51,5 @@ portraitButton classes press release name imagePath =
         , on "pointerdown" (Decode.succeed press)
         , on "pointerup" (Decode.succeed release)
         , on "pointercancel" (Decode.succeed release)
-        , on "pointerleave" (Decode.succeed release)
         ]
         [ img [ src imagePath, alt name, class "arrow-portrait" ] [] ]

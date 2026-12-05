@@ -219,6 +219,9 @@ body {
 }
 
 .arrow-button {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   width: 75px;
   height: 75px;
 }
