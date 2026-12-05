@@ -12,6 +12,7 @@ import Html.Attributes exposing (checked, disabled, style, type_)
 import Html.Events exposing (onCheck, onClick)
 import Json.Decode as Decode
 import Msg exposing (..)
+import Time
 import Views.Controls
 import Views.GameInfo
 import Views.Header
@@ -45,6 +46,8 @@ type alias Model =
     , returnToSelect : Bool
     , swipeEnabled : Bool
     , swipeStart : Maybe ( Float, Float )
+    , heldDirection : Maybe Direction
+    , holdTicks : Int
     }
 
 
@@ -80,6 +83,8 @@ initialModel flags =
     , returnToSelect = False
     , swipeEnabled = flags.swipeEnabled
     , swipeStart = Nothing
+    , heldDirection = Nothing
+    , holdTicks = 0
     }
 
 
@@ -147,6 +152,29 @@ makeProgress game completed unlocked =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        ArrowPressed direction ->
+            let
+                ( movedModel, cmd ) =
+                    update (Move direction) model
+            in
+            ( { movedModel | heldDirection = Just direction, holdTicks = 0 }
+            , cmd
+            )
+
+        ArrowReleased ->
+            ( { model | heldDirection = Nothing, holdTicks = 0 }, Cmd.none )
+
+        HoldTick ->
+            case model.heldDirection of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just direction ->
+                    if model.holdTicks < 3 then
+                        ( { model | holdTicks = model.holdTicks + 1 }, Cmd.none )
+                    else
+                        update (Move direction) model
+
         Move direction ->
             case Game.move direction model.game of
                 Result.Err err ->
@@ -465,7 +493,7 @@ gameView model =
                         , message = model.message
                         }
                     , Views.Controls.undoButtons { undoMove = UndoMove, undoLevel = UndoLevel }
-                    , Views.Controls.arrowKeys { up = Move Up, right = Move Right, down = Move Down, left = Move Left }
+                    , Views.Controls.arrowKeys { up = ArrowPressed Up, right = ArrowPressed Right, down = ArrowPressed Down, left = ArrowPressed Left } ArrowReleased
                     ]
                 ]
 
@@ -562,4 +590,13 @@ subscriptions model =
     Sub.batch
         [ keySubscription
         , importProgress ImportProgress
+        , case model.heldDirection of
+            Just _ ->
+                if Game.isPlaying model.game && not model.showLevelSelect then
+                    Time.every 120 (\_ -> HoldTick)
+                else
+                    Sub.none
+
+            Nothing ->
+                Sub.none
         ]
