@@ -1,6 +1,9 @@
 import "./main.css";
 import { Elm } from "./Main.elm";
 import * as Progress from "./services/Progress";
+import { Capacitor } from "@capacitor/core";
+import { Filesystem, Directory } from "@capacitor/filesystem";
+import { Share } from "@capacitor/share";
 
 Progress.get().then(progress => {
   const swipeEnabled = localStorage.getItem("sokobanSwipeEnabled") === "true";
@@ -23,24 +26,47 @@ Progress.get().then(progress => {
   });
 
   // İlerlemeyi JSON dosyası olarak dışa aktar.
-  app.ports.exportProgress.subscribe(progress => {
-    const blob = new Blob(
-      [JSON.stringify({
-        app: "Sokoban",
-        backupVersion: 1,
-        progress
-      }, null, 2)],
-      { type: "application/json" }
-    );
+  app.ports.exportProgress.subscribe(async progress => {
+    const backup = JSON.stringify({
+      app: "Sokoban",
+      backupVersion: 1,
+      progress
+    }, null, 2);
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
+    const fileName = "sokoban-yedek.json";
 
-    link.href = url;
-    link.download = "sokoban-yedek.json";
-    link.click();
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const file = await Filesystem.writeFile({
+          path: fileName,
+          data: backup,
+          directory: Directory.Cache
+        });
 
-    URL.revokeObjectURL(url);
+        await Share.share({
+          title: "Sokoban yedeği",
+          text: "Oyun ilerleme yedeği",
+          files: [file.uri],
+          dialogTitle: "Yedeği kaydet veya paylaş"
+        });
+        return;
+      }
+
+      const blob = new Blob([backup], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      console.error("Yedek dışa aktarılamadı:", error);
+      alert("Yedek oluşturulamadı. Tekrar deneyin.");
+    }
   });
 
   // JSON yedek dosyasını seç ve Elm'e gönder.
